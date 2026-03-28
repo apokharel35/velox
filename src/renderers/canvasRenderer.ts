@@ -8,8 +8,9 @@ let lastPriceRange: number | null = null   // detect zoom changes
 
 export interface ViewState {
   offsetX: number
-  priceRange: number   // total $ range visible — zoom control (min 4, max 100)
-  priceOffset: number  // vertical pan offset in dollars
+  priceRange: number    // total $ range visible — zoom control (min 4, max 100)
+  priceOffset: number   // vertical pan offset in dollars
+  columnWidth: number   // pixels per 500ms snapshot — time zoom (min 1, max 20)
 }
 
 // ── Color helpers ─────────────────────────────────────────────────────────────
@@ -96,10 +97,15 @@ export function renderCanvas(
   ctx.fillRect(0, 0, canvas.width, canvas.height)
 
   // ── Column window — absolute indices survive history shifts ───────────────
-  const visibleColumns = canvas.width - 60
+  const cw = Math.max(1, Math.round(viewState.columnWidth))
+  const visibleColumns = Math.ceil((canvas.width - 60) / cw)
   const absEndIdx = shiftCount + history.length
   const endIdx    = Math.max(shiftCount, absEndIdx - Math.round(viewState.offsetX))
   const startIdx  = Math.max(shiftCount, endIdx - visibleColumns)
+
+  // colToX: absolute column index → left x of that column
+  const colToX = (absIdx: number): number =>
+    (canvas.width - 60) - (endIdx - absIdx) * cw
 
   const tickSize  = 0.1
   const rowHeight = Math.max(1, canvas.height / (priceRange / tickSize))
@@ -107,7 +113,7 @@ export function renderCanvas(
   // ── Heatmap columns ────────────────────────────────────────────────────────
   for (let i = startIdx; i < endIdx; i++) {
     const snapshot = history[i - shiftCount]  // absolute i → array index
-    const xPos = canvas.width - 60 - (endIdx - 1 - i)
+    const xPos = colToX(i)
 
     const allVolumes = [...snapshot.bids, ...snapshot.asks]
       .map(l => l.quantity)
@@ -119,7 +125,7 @@ export function renderCanvas(
       const y     = priceToY(level.price)
       const ratio = Math.min(1, Math.sqrt(level.quantity / p95Vol))
       ctx.fillStyle = getColor(ratio, true)
-      ctx.fillRect(xPos, y, 1, rowHeight)
+      ctx.fillRect(xPos, y, cw, rowHeight)
     }
 
     for (const level of snapshot.asks) {
@@ -127,7 +133,7 @@ export function renderCanvas(
       const y     = priceToY(level.price)
       const ratio = Math.min(1, Math.sqrt(level.quantity / p95Vol))
       ctx.fillStyle = getColor(ratio, false)
-      ctx.fillRect(xPos, y, 1, rowHeight)
+      ctx.fillRect(xPos, y, cw, rowHeight)
     }
   }
 
@@ -142,16 +148,16 @@ export function renderCanvas(
   let pathStarted = false
   for (let i = startIdx; i < endIdx; i++) {
     const snapshot = history[i - shiftCount]
-    const xPos = canvas.width - 60 - (endIdx - 1 - i)
+    const xCenter = colToX(i) + cw / 2
     const mid = snapshot.mid
     if (mid === undefined) continue
     const y = priceToY(mid)
 
     if (!pathStarted) {
-      ctx.moveTo(xPos, y)
+      ctx.moveTo(xCenter, y)
       pathStarted = true
     } else {
-      ctx.lineTo(xPos, y)
+      ctx.lineTo(xCenter, y)
     }
   }
   ctx.stroke()
@@ -170,8 +176,7 @@ export function renderCanvas(
   // ── Trade bubbles — column-index aligned with heatmap ────────────────────
   for (const trade of trades) {
     if (trade.columnIndex === undefined) continue
-    const tradeColFromRight = endIdx - 1 - trade.columnIndex
-    const x = canvas.width - 60 - tradeColFromRight
+    const x = colToX(trade.columnIndex) + cw / 2
     if (x < 0 || x >= canvas.width - 60) continue
     const y = priceToY(trade.price)
     if (y < 0 || y > canvas.height) continue
@@ -203,10 +208,12 @@ export function renderCanvas(
   const currentMidY = priceToY(currentMid)
   ctx.strokeStyle = '#FFD700'
   ctx.lineWidth = 2
+  ctx.setLineDash([4, 4])
   ctx.beginPath()
   ctx.moveTo(0, currentMidY)
   ctx.lineTo(canvas.width - 60, currentMidY)
   ctx.stroke()
+  ctx.setLineDash([])
 
   ctx.fillStyle = '#FFD700'
   ctx.font = '11px monospace'

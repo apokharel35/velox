@@ -3,9 +3,11 @@ import type { OrderBook, Trade } from '../types'
 import { renderCanvas } from '../renderers/canvasRenderer'
 import type { ViewState } from '../renderers/canvasRenderer'
 
-const MAX_HISTORY = 500
-const MIN_PRICE_RANGE = 4
-const MAX_PRICE_RANGE = 100
+const MAX_HISTORY      = 1000
+const MIN_PRICE_RANGE  = 4
+const MAX_PRICE_RANGE  = 100
+const MIN_COLUMN_WIDTH = 1
+const MAX_COLUMN_WIDTH = 20
 
 interface ChartProps {
   orderBook: OrderBook | null
@@ -19,7 +21,7 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
   const tradesRef     = useRef<Trade[]>([])
   const animFrameRef  = useRef<number | undefined>(undefined)
   const shiftCountRef = useRef(0)   // total entries ever shifted out of historyRef
-  const [viewState, setViewState] = useState<ViewState>({ offsetX: 0, priceRange: 6, priceOffset: 0 })
+  const [viewState, setViewState] = useState<ViewState>({ offsetX: 0, priceRange: 6, priceOffset: 0, columnWidth: 3 })
 
   // Accumulate order book snapshots; store pre-computed mid for price path stability
   useEffect(() => {
@@ -91,10 +93,11 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
       const dx = e.clientX - dragStartX.current
       const dy = e.clientY - dragStartY.current
 
-      // Horizontal: drag right = older history (increase offsetX)
-      // Horizontal: float offsetX for smooth movement, renderer rounds to nearest column
+      // Horizontal: convert pixel delta to column delta for column-width-aware panning
+      const cw = Math.max(1, viewStateRef.current.columnWidth)
+      const columnDelta = dx / cw
       const maxOffset = Math.max(0, historyRef.current.length - 1)
-      const newOffsetX = Math.max(0, Math.min(maxOffset, dragStartOffsetX.current + dx))
+      const newOffsetX = Math.max(0, Math.min(maxOffset, dragStartOffsetX.current + columnDelta))
 
       // Vertical: drag up = see lower prices, drag down = see higher prices
       // Negate dy so upward mouse movement (negative dy) increases priceOffset,
@@ -129,14 +132,21 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
-      if (e.shiftKey) {
+      if (e.ctrlKey || e.metaKey) {
+        // Time zoom: scroll up = wider columns (zoom in), scroll down = narrower (zoom out)
+        setViewState(v => {
+          const delta = e.deltaY > 0 ? 0.85 : 1.18
+          const next  = Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, v.columnWidth * delta))
+          return { ...v, columnWidth: next }
+        })
+      } else if (e.shiftKey) {
         // Horizontal history pan
         setViewState(v => ({
           ...v,
           offsetX: Math.max(0, v.offsetX + Math.sign(e.deltaY) * 3),
         }))
       } else {
-        // Zoom: scroll down = zoom out (larger range), scroll up = zoom in (smaller range)
+        // Price zoom: scroll down = zoom out (larger range), scroll up = zoom in (smaller range)
         setViewState(v => {
           const delta = e.deltaY > 0 ? 1.1 : 0.9
           const next  = Math.min(MAX_PRICE_RANGE, Math.max(MIN_PRICE_RANGE, v.priceRange * delta))
