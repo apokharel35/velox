@@ -76,8 +76,8 @@ export function renderCanvas(
     stablePriceMin = baseMid - viewState.priceRange / 2
     stablePriceMax = baseMid + viewState.priceRange / 2
   } else {
-    const rangeBuffer = (stablePriceMax! - stablePriceMin) * 0.1
-    if (baseMid < stablePriceMin + rangeBuffer || baseMid > stablePriceMax! - rangeBuffer) {
+    // Only recenter when price exits the visible window entirely
+    if (baseMid < stablePriceMin || baseMid > stablePriceMax!) {
       stablePriceMin = baseMid - viewState.priceRange / 2
       stablePriceMax = baseMid + viewState.priceRange / 2
     }
@@ -114,6 +114,7 @@ export function renderCanvas(
   for (let i = startIdx; i < endIdx; i++) {
     const snapshot = history[i - shiftCount]  // absolute i → array index
     const xPos = colToX(i)
+    if (xPos + cw < 0) continue  // entirely off-screen left
 
     const allVolumes = [...snapshot.bids, ...snapshot.asks]
       .map(l => l.quantity)
@@ -163,14 +164,15 @@ export function renderCanvas(
   ctx.stroke()
   ctx.shadowBlur = 0
 
-  // Price label at rightmost visible point (end of price path)
+  // Filled dot at the rightmost price path point
   const latestSnap = history[endIdx - 1 - shiftCount]
   if (latestSnap?.mid !== undefined) {
+    const lastX = colToX(endIdx - 1) + cw / 2
+    const lastY = priceToY(latestSnap.mid)
+    ctx.beginPath()
+    ctx.arc(lastX, lastY, 3, 0, Math.PI * 2)
     ctx.fillStyle = '#FFD700'
-    ctx.font = 'bold 11px monospace'
-    ctx.textAlign = 'left'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(latestSnap.mid.toFixed(2), canvas.width - 58, priceToY(latestSnap.mid) + 4)
+    ctx.fill()
   }
 
   // ── Trade bubbles — column-index aligned with heatmap ────────────────────
@@ -204,22 +206,29 @@ export function renderCanvas(
     ctx.fillText(price.toFixed(1), canvas.width - 58, y + 10)
   }
 
-  // ── Current price line + label ─────────────────────────────────────────────
+  // ── Current price tick + label in axis panel only ─────────────────────────
   const currentMidY = priceToY(currentMid)
+  const chartWidth  = canvas.width - 60
+
+  // Short tick mark at the boundary between chart and axis
   ctx.strokeStyle = '#FFD700'
   ctx.lineWidth = 2
-  ctx.setLineDash([4, 4])
-  ctx.beginPath()
-  ctx.moveTo(0, currentMidY)
-  ctx.lineTo(canvas.width - 60, currentMidY)
-  ctx.stroke()
   ctx.setLineDash([])
+  ctx.beginPath()
+  ctx.moveTo(chartWidth - 8, currentMidY)
+  ctx.lineTo(chartWidth, currentMidY)
+  ctx.stroke()
 
+  // Filled price tag box in the axis panel
+  const tagH = 16
+  const tagY = currentMidY - tagH / 2
   ctx.fillStyle = '#FFD700'
-  ctx.font = '11px monospace'
-  ctx.textAlign = 'left'
+  ctx.fillRect(chartWidth, tagY, 60, tagH)
+  ctx.fillStyle = '#000000'
+  ctx.font = 'bold 10px monospace'
+  ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(currentMid.toFixed(2), canvas.width - 58, currentMidY)
+  ctx.fillText(currentMid.toFixed(2), chartWidth + 30, currentMidY)
 
   // ── Live / Paused indicator ────────────────────────────────────────────────
   ctx.font = 'bold 11px monospace'
