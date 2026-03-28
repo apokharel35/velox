@@ -15,9 +15,10 @@ interface ChartProps {
 export function Chart({ orderBook, latestTrade }: ChartProps) {
   const canvasRef    = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
-  const historyRef   = useRef<OrderBook[]>([])
-  const tradesRef    = useRef<Trade[]>([])
-  const animFrameRef = useRef<number | undefined>(undefined)
+  const historyRef    = useRef<OrderBook[]>([])
+  const tradesRef     = useRef<Trade[]>([])
+  const animFrameRef  = useRef<number | undefined>(undefined)
+  const shiftCountRef = useRef(0)   // total entries ever shifted out of historyRef
   const [viewState, setViewState] = useState<ViewState>({ offsetX: 0, priceRange: 6, priceOffset: 0 })
 
   // Accumulate order book snapshots; store pre-computed mid for price path stability
@@ -29,13 +30,17 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
       ? (bestBid + bestAsk) / 2
       : undefined
     historyRef.current.push({ ...orderBook, mid })
-    if (historyRef.current.length > MAX_HISTORY) historyRef.current.shift()
+    if (historyRef.current.length > MAX_HISTORY) {
+      historyRef.current.shift()
+      shiftCountRef.current++
+    }
   }, [orderBook])
 
   // Accumulate trades; columnIndex pins bubble to the history column at capture time
   useEffect(() => {
     if (!latestTrade) return
-    const columnIndex = Math.max(0, historyRef.current.length - 1)
+    // Absolute columnIndex survives future shifts of historyRef
+    const columnIndex = shiftCountRef.current + historyRef.current.length - 1
     tradesRef.current.push({ ...latestTrade, columnIndex })
     if (tradesRef.current.length > MAX_HISTORY) tradesRef.current.shift()
   }, [latestTrade])
@@ -61,10 +66,12 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
   const viewStateRef = useRef(viewState)
   useEffect(() => { viewStateRef.current = viewState }, [viewState])
 
-  // Drag to scroll through history
+  // Drag to scroll horizontally through history and pan vertically
   const isDragging = useRef(false)
   const dragStartX = useRef(0)
+  const dragStartY = useRef(0)
   const dragStartOffsetX = useRef(0)
+  const dragStartPriceOffset = useRef(0)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -73,16 +80,29 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
     const onMouseDown = (e: MouseEvent) => {
       isDragging.current = true
       dragStartX.current = e.clientX
+      dragStartY.current = e.clientY
       dragStartOffsetX.current = viewStateRef.current.offsetX
+      dragStartPriceOffset.current = viewStateRef.current.priceOffset
       canvas.style.cursor = 'grabbing'
     }
 
     const onMouseMove = (e: MouseEvent) => {
       if (!isDragging.current) return
       const dx = e.clientX - dragStartX.current
+      const dy = e.clientY - dragStartY.current
+
+      // Horizontal: drag right = older history (increase offsetX)
+      // Horizontal: float offsetX for smooth movement, renderer rounds to nearest column
       const maxOffset = Math.max(0, historyRef.current.length - 1)
-      const newOffsetX = Math.max(0, Math.min(maxOffset, dragStartOffsetX.current + Math.floor(dx)))
-      setViewState(v => ({ ...v, offsetX: newOffsetX }))
+      const newOffsetX = Math.max(0, Math.min(maxOffset, dragStartOffsetX.current + dx))
+
+      // Vertical: drag up = see lower prices, drag down = see higher prices
+      // Negate dy so upward mouse movement (negative dy) increases priceOffset,
+      // which shifts priceMin/Max down in the renderer (lower prices visible)
+      const pixelsPerDollar = canvas.height / viewStateRef.current.priceRange
+      const newPriceOffset = dragStartPriceOffset.current - dy / pixelsPerDollar
+
+      setViewState(v => ({ ...v, offsetX: newOffsetX, priceOffset: newPriceOffset }))
     }
 
     const onMouseUp = () => {
@@ -135,7 +155,7 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
       const canvas  = canvasRef.current
       const history = historyRef.current
       if (canvas && history.length > 0) {
-        renderCanvas(canvas, history, tradesRef.current, viewState)
+        renderCanvas(canvas, history, tradesRef.current, viewState, shiftCountRef.current)
       }
       animFrameRef.current = requestAnimationFrame(loop)
     }

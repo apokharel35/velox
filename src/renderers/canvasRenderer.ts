@@ -49,6 +49,7 @@ export function renderCanvas(
   history: OrderBook[],
   trades: Trade[],
   viewState: ViewState,
+  shiftCount: number,
 ): void {
   const ctx = canvas.getContext('2d')
   if (!ctx || history.length === 0) return
@@ -68,20 +69,22 @@ export function renderCanvas(
     lastPriceRange = viewState.priceRange
   }
 
-  const liveMid = currentMid + viewState.priceOffset
+  // Anchor tracks the raw market price only — pan offset applied separately below
+  const baseMid = currentMid
   if (stablePriceMin === null) {
-    stablePriceMin = liveMid - viewState.priceRange / 2
-    stablePriceMax = liveMid + viewState.priceRange / 2
+    stablePriceMin = baseMid - viewState.priceRange / 2
+    stablePriceMax = baseMid + viewState.priceRange / 2
   } else {
     const rangeBuffer = (stablePriceMax! - stablePriceMin) * 0.1
-    if (liveMid < stablePriceMin + rangeBuffer || liveMid > stablePriceMax! - rangeBuffer) {
-      stablePriceMin = liveMid - viewState.priceRange / 2
-      stablePriceMax = liveMid + viewState.priceRange / 2
+    if (baseMid < stablePriceMin + rangeBuffer || baseMid > stablePriceMax! - rangeBuffer) {
+      stablePriceMin = baseMid - viewState.priceRange / 2
+      stablePriceMax = baseMid + viewState.priceRange / 2
     }
   }
 
-  const priceMin = stablePriceMin
-  const priceMax = stablePriceMax!
+  // Apply pan offset to the display window without disturbing the anchor
+  const priceMin = stablePriceMin - viewState.priceOffset
+  const priceMax = stablePriceMax! - viewState.priceOffset
   const priceRange = priceMax - priceMin
 
   // priceToY: higher price → smaller y (top of canvas)
@@ -92,17 +95,18 @@ export function renderCanvas(
   ctx.fillStyle = '#0a0a0a'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
 
-  // ── Column window ──────────────────────────────────────────────────────────
+  // ── Column window — absolute indices survive history shifts ───────────────
   const visibleColumns = canvas.width - 60
-  const endIdx   = Math.max(0, history.length - viewState.offsetX)
-  const startIdx = Math.max(0, endIdx - visibleColumns)
+  const absEndIdx = shiftCount + history.length
+  const endIdx    = Math.max(shiftCount, absEndIdx - Math.round(viewState.offsetX))
+  const startIdx  = Math.max(shiftCount, endIdx - visibleColumns)
 
   const tickSize  = 0.1
   const rowHeight = Math.max(1, canvas.height / (priceRange / tickSize))
 
   // ── Heatmap columns ────────────────────────────────────────────────────────
   for (let i = startIdx; i < endIdx; i++) {
-    const snapshot = history[i]
+    const snapshot = history[i - shiftCount]  // absolute i → array index
     const xPos = canvas.width - 60 - (endIdx - 1 - i)
 
     const allVolumes = [...snapshot.bids, ...snapshot.asks]
@@ -137,7 +141,7 @@ export function renderCanvas(
 
   let pathStarted = false
   for (let i = startIdx; i < endIdx; i++) {
-    const snapshot = history[i]
+    const snapshot = history[i - shiftCount]
     const xPos = canvas.width - 60 - (endIdx - 1 - i)
     const mid = snapshot.mid
     if (mid === undefined) continue
@@ -154,7 +158,7 @@ export function renderCanvas(
   ctx.shadowBlur = 0
 
   // Price label at rightmost visible point (end of price path)
-  const latestSnap = history[endIdx - 1]
+  const latestSnap = history[endIdx - 1 - shiftCount]
   if (latestSnap?.mid !== undefined) {
     ctx.fillStyle = '#FFD700'
     ctx.font = 'bold 11px monospace'
