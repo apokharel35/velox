@@ -9,6 +9,7 @@ export interface OrderBook {
   lastUpdateId: number
   bids: OrderBookLevel[]
   asks: OrderBookLevel[]
+  mid?: number
 }
 
 export interface Trade {
@@ -17,6 +18,7 @@ export interface Trade {
   quantity: number
   isBuyerMaker: boolean // false = buy (aggressive), true = sell (aggressive)
   time: number
+  columnIndex?: number
 }
 
 export type Symbol = string // e.g. "BTCUSDT"
