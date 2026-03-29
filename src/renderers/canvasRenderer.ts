@@ -117,9 +117,12 @@ export function renderCanvas(
   const colToX = (absIdx: number): number =>
     (canvas.width - 60) - (endIdx - absIdx) * cw
 
-  // ── Heatmap columns — neighbor-fill so every pixel is colored ───────────────
-  // Each level's color extends to fill the gap to the next level, eliminating
-  // black space between sparse depth20 ticks and filling the full canvas height.
+  // ── Heatmap columns ────────────────────────────────────────────────────────
+  // Each level renders at its exact price tick. rowHeight = one tick in pixels,
+  // so contiguous $0.10 BTC levels form a solid band with no gaps between them.
+  const tickSize  = 0.1
+  const rowHeight = Math.max(1, canvas.height / (priceRange / tickSize))
+
   for (let i = startIdx; i < endIdx; i++) {
     const snapshot = history[i - shiftCount]
     const xPos = colToX(i)
@@ -128,32 +131,18 @@ export function renderCanvas(
     const allVolumes = [...snapshot.bids, ...snapshot.asks].map(l => l.quantity).sort((a, b) => a - b)
     const p95Vol = allVolumes[Math.floor(allVolumes.length * 0.95)] || 0.001
 
-    // Asks sorted ascending (index 0 = lowest ask = nearest mid).
-    // Level j fills upward from its Y to the next level's Y (or canvas top for last).
-    for (let j = 0; j < snapshot.asks.length; j++) {
-      const level = snapshot.asks[j]
-      const yLow  = Math.min(canvas.height, Math.max(0, Math.round(priceToY(level.price))))
-      const yHigh = j + 1 < snapshot.asks.length
-        ? Math.min(canvas.height, Math.max(0, Math.round(priceToY(snapshot.asks[j + 1].price))))
-        : 0
-      if (yLow <= yHigh) continue
-      const ratio = Math.min(1, Math.sqrt(level.quantity / p95Vol))
-      ctx.fillStyle = getColor(ratio, false)
-      ctx.fillRect(xPos, yHigh, cw, yLow - yHigh)
-    }
-
-    // Bids sorted descending (index 0 = highest bid = nearest mid).
-    // Level j fills downward from its Y to the next level's Y (or canvas bottom for last).
-    for (let j = 0; j < snapshot.bids.length; j++) {
-      const level = snapshot.bids[j]
-      const yHigh = Math.min(canvas.height, Math.max(0, Math.round(priceToY(level.price))))
-      const yLow  = j + 1 < snapshot.bids.length
-        ? Math.min(canvas.height, Math.max(0, Math.round(priceToY(snapshot.bids[j + 1].price))))
-        : canvas.height
-      if (yLow <= yHigh) continue
+    for (const level of snapshot.bids) {
+      if (level.price < priceMin || level.price > priceMax) continue
       const ratio = Math.min(1, Math.sqrt(level.quantity / p95Vol))
       ctx.fillStyle = getColor(ratio, true)
-      ctx.fillRect(xPos, yHigh, cw, yLow - yHigh)
+      ctx.fillRect(xPos, priceToY(level.price), cw, rowHeight)
+    }
+
+    for (const level of snapshot.asks) {
+      if (level.price < priceMin || level.price > priceMax) continue
+      const ratio = Math.min(1, Math.sqrt(level.quantity / p95Vol))
+      ctx.fillStyle = getColor(ratio, false)
+      ctx.fillRect(xPos, priceToY(level.price), cw, rowHeight)
     }
   }
 
