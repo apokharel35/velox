@@ -75,11 +75,21 @@ export function renderCanvas(
   if (stablePriceMin === null) {
     stablePriceMin = baseMid - viewState.priceRange / 2
     stablePriceMax = baseMid + viewState.priceRange / 2
+  } else if (baseMid < stablePriceMin) {
+    // Minimal snap: price exited below — land 3% from bottom edge, not at center
+    stablePriceMin = baseMid - viewState.priceRange * 0.03
+    stablePriceMax = stablePriceMin + viewState.priceRange
+  } else if (baseMid > stablePriceMax!) {
+    // Minimal snap: price exited above — land 3% from top edge, not at center
+    stablePriceMax = baseMid + viewState.priceRange * 0.03
+    stablePriceMin = stablePriceMax - viewState.priceRange
   } else {
-    // Only recenter when price exits the visible window entirely
-    if (baseMid < stablePriceMin || baseMid > stablePriceMax!) {
-      stablePriceMin = baseMid - viewState.priceRange / 2
-      stablePriceMax = baseMid + viewState.priceRange / 2
+    // Smooth follow: when price drifts into outer 30% of window, gently lerp anchor
+    // toward keeping price centered — prevents hard snaps during normal BTC movement
+    const center = (stablePriceMin + stablePriceMax!) / 2
+    if (Math.abs(baseMid - center) > viewState.priceRange * 0.35) {
+      stablePriceMin += (baseMid - center) * 0.03
+      stablePriceMax = stablePriceMin + viewState.priceRange
     }
   }
 

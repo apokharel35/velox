@@ -21,7 +21,7 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
   const tradesRef     = useRef<Trade[]>([])
   const animFrameRef  = useRef<number | undefined>(undefined)
   const shiftCountRef = useRef(0)   // total entries ever shifted out of historyRef
-  const [viewState, setViewState] = useState<ViewState>({ offsetX: 0, priceRange: 50, priceOffset: 0, columnWidth: 3 })
+  const [viewState, setViewState] = useState<ViewState>({ offsetX: 0, priceRange: 10, priceOffset: 0, columnWidth: 3 })
 
   // Accumulate order book snapshots; store pre-computed mid for price path stability
   useEffect(() => {

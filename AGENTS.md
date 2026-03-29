@@ -9,7 +9,7 @@
 ## Drag Behavior (TradingView-style)
 - dx = e.clientX - dragStartX (positive = moved right)
 - Convert to columns: columnDelta = dx / columnWidth
-- CORRECT formula: newOffsetX = Math.max(0, dragStartOffsetX - columnDelta)
+- CORRECT formula: newOffsetX = Math.max(0, dragStartOffsetX + columnDelta)
 - Drag right = older data (offsetX increases). Drag left = back to present.
 - Cap: Math.min(history.length - 1, newOffsetX)
 - Cursor: crosshair default, grabbing on mousedown.
@@ -30,7 +30,9 @@
 ## Price Anchor (Stable Y-axis)
 - stablePriceMin/Max are module-level, persist across renders.
 - Reset on zoom change (priceRange !== lastPriceRange).
-- Recenter ONLY when live mid exits the visible window entirely (baseMid < stablePriceMin || baseMid > stablePriceMax). No buffer zone.
+- When price exits window: minimal snap — land 3% from the exited edge (NOT snap to center).
+- When price is in outer 30% of window: smooth lerp anchor at 0.03/frame toward centering baseMid.
+- These two together eliminate large jumps: lerp prevents most exits; snap is tiny when it fires.
 - priceOffset (vertical pan) applied on top of stable anchor — does not disturb it.
 
 ## History Buffer
