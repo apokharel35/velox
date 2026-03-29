@@ -11,6 +11,9 @@ const BUCKET_MS: Record<Timeframe, number> = {
 }
 
 const MAX_BUCKETS = 1000
+const MAX_RAW     = 5_000  // ~42 min at 500ms
+
+interface RawEntry { orderBook: OrderBook; ts: number }
 
 function mergeLevels(
   existing: OrderBookLevel[],
@@ -27,13 +30,54 @@ function mergeLevels(
     .sort((a, b) => b.price - a.price)
 }
 
+function buildBuckets(raw: RawEntry[], bucketMs: number): AggregatedSnapshot[] {
+  const buckets: AggregatedSnapshot[] = []
+  for (const entry of raw) {
+    const { orderBook, ts } = entry
+    const bestBid = orderBook.bids[0]?.price
+    const bestAsk = orderBook.asks[0]?.price
+    if (bestBid === undefined || bestAsk === undefined) continue
+
+    const mid = (bestBid + bestAsk) / 2
+    const bucketStart = Math.floor(ts / bucketMs) * bucketMs
+    const current = buckets[buckets.length - 1]
+
+    if (!current || current.openTime !== bucketStart) {
+      if (current) current.isPartial = false
+      buckets.push({
+        bids:      orderBook.bids.map(l => ({ ...l })),
+        asks:      orderBook.asks.map(l => ({ ...l })),
+        midOpen:   mid,
+        midHigh:   mid,
+        midLow:    mid,
+        midClose:  mid,
+        openTime:  bucketStart,
+        isPartial: true,
+      })
+      if (buckets.length > MAX_BUCKETS) buckets.shift()
+    } else {
+      current.bids     = mergeLevels(current.bids, orderBook.bids)
+      current.asks     = mergeLevels(current.asks, orderBook.asks)
+      current.midHigh  = Math.max(current.midHigh, mid)
+      current.midLow   = Math.min(current.midLow, mid)
+      current.midClose = mid
+    }
+  }
+  return buckets
+}
+
 export function useAggregatedHistory(
   orderBook: OrderBook | null,
   timeframe: Timeframe,
 ): AggregatedSnapshot[] {
-  const bucketsRef = useRef<AggregatedSnapshot[]>([])
+  const bucketsRef   = useRef<AggregatedSnapshot[]>([])
+  const rawRef       = useRef<RawEntry[]>([])
+  const timeframeRef = useRef(timeframe)
+  timeframeRef.current = timeframe
+
   const [, forceUpdate] = useState(0)
 
+  // Accumulate raw snapshots and update current bucket — no timeframe dep
   useEffect(() => {
     if (!orderBook) return
 
@@ -41,46 +85,46 @@ export function useAggregatedHistory(
     const bestAsk = orderBook.asks[0]?.price
     if (bestBid === undefined || bestAsk === undefined) return
 
+    const ts = Date.now()
+    rawRef.current.push({ orderBook, ts })
+    if (rawRef.current.length > MAX_RAW) rawRef.current.shift()
+
     const mid = (bestBid + bestAsk) / 2
-    const now = Date.now()
-    const bucketMs = BUCKET_MS[timeframe]
-    const bucketStart = Math.floor(now / bucketMs) * bucketMs
+    const bucketMs    = BUCKET_MS[timeframeRef.current]
+    const bucketStart = Math.floor(ts / bucketMs) * bucketMs
 
     const buckets = bucketsRef.current
     const current = buckets[buckets.length - 1]
 
     if (!current || current.openTime !== bucketStart) {
-      // Close the previous partial bucket
       if (current) current.isPartial = false
-
-      // Open a new bucket
-      const newBucket: AggregatedSnapshot = {
-        bids: orderBook.bids.map(l => ({ ...l })),
-        asks: orderBook.asks.map(l => ({ ...l })),
-        midOpen:  mid,
-        midHigh:  mid,
-        midLow:   mid,
-        midClose: mid,
-        openTime: bucketStart,
+      buckets.push({
+        bids:      orderBook.bids.map(l => ({ ...l })),
+        asks:      orderBook.asks.map(l => ({ ...l })),
+        midOpen:   mid,
+        midHigh:   mid,
+        midLow:    mid,
+        midClose:  mid,
+        openTime:  bucketStart,
         isPartial: true,
-      }
-      buckets.push(newBucket)
+      })
       if (buckets.length > MAX_BUCKETS) buckets.shift()
     } else {
-      // Merge into current partial bucket: keep max quantity per price level
-      current.bids = mergeLevels(current.bids, orderBook.bids)
-      current.asks = mergeLevels(current.asks, orderBook.asks)
+      current.bids     = mergeLevels(current.bids, orderBook.bids)
+      current.asks     = mergeLevels(current.asks, orderBook.asks)
       current.midHigh  = Math.max(current.midHigh, mid)
       current.midLow   = Math.min(current.midLow, mid)
       current.midClose = mid
     }
 
     forceUpdate(n => n + 1)
-  }, [orderBook, timeframe])
+  }, [orderBook])
 
-  // Reset buckets when timeframe changes
+  // Re-aggregate in-place when timeframe changes — preserves array reference
   useEffect(() => {
-    bucketsRef.current = []
+    const rebuilt = buildBuckets(rawRef.current, BUCKET_MS[timeframe])
+    bucketsRef.current.length = 0
+    for (const b of rebuilt) bucketsRef.current.push(b)
     forceUpdate(n => n + 1)
   }, [timeframe])
 

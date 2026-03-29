@@ -23,3 +23,7 @@ dist/
 # OS
 .DS_Store
 Thumbs.db
+
+# Configuration files
+CLAUDE.md
+SPEC.md
