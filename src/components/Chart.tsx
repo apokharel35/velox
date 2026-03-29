@@ -20,7 +20,7 @@ export function Chart({ orderBook, latestTrade, timeframe }: ChartProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const tradesRef    = useRef<Trade[]>([])
   const animFrameRef = useRef<number | undefined>(undefined)
-  const [viewState, setViewState] = useState<ViewState>({ offsetX: 0, priceRange: 4, priceOffset: 0, columnWidth: 3 })
+  const [viewState, setViewState] = useState<ViewState>({ offsetX: 0, priceRange: 50, priceOffset: 0, columnWidth: 3 })
 
   const aggregatedHistory = useAggregatedHistory(orderBook, timeframe)
 
