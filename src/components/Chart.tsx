@@ -132,25 +132,28 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
-      if (e.ctrlKey || e.metaKey) {
-        // Time zoom: scroll up = wider columns (zoom in), scroll down = narrower (zoom out)
-        setViewState(v => {
-          const delta = e.deltaY > 0 ? 0.85 : 1.18
-          const next  = Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, v.columnWidth * delta))
-          return { ...v, columnWidth: next }
-        })
-      } else if (e.shiftKey) {
-        // Horizontal history pan
+      const rect = canvas.getBoundingClientRect()
+      const onPriceAxis = e.clientX >= rect.right - 60
+
+      if (e.shiftKey) {
+        // Shift+scroll: horizontal history pan
         setViewState(v => ({
           ...v,
           offsetX: Math.max(0, v.offsetX + Math.sign(e.deltaY) * 3),
         }))
-      } else {
-        // Price zoom: scroll down = zoom out (larger range), scroll up = zoom in (smaller range)
+      } else if (onPriceAxis) {
+        // Scroll on price axis: zoom price range (vertical zoom)
         setViewState(v => {
           const delta = e.deltaY > 0 ? 1.1 : 0.9
           const next  = Math.min(MAX_PRICE_RANGE, Math.max(MIN_PRICE_RANGE, v.priceRange * delta))
           return { ...v, priceRange: next }
+        })
+      } else {
+        // Scroll on chart: time zoom — stretch/compress columns horizontally
+        setViewState(v => {
+          const delta = e.deltaY > 0 ? 0.85 : 1.18
+          const next  = Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, v.columnWidth * delta))
+          return { ...v, columnWidth: next }
         })
       }
     }
