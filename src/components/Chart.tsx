@@ -97,7 +97,7 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
       const cw = Math.max(1, viewStateRef.current.columnWidth)
       const columnDelta = dx / cw
       const maxOffset = Math.max(0, historyRef.current.length - 1)
-      const newOffsetX = Math.max(0, Math.min(maxOffset, dragStartOffsetX.current - columnDelta))
+      const newOffsetX = Math.max(0, Math.min(maxOffset, dragStartOffsetX.current + columnDelta))
 
       // Vertical: drag up = see lower prices, drag down = see higher prices
       // Negate dy so upward mouse movement (negative dy) increases priceOffset,
