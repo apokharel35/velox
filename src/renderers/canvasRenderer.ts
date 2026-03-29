@@ -146,40 +146,49 @@ export function renderCanvas(
     }
   }
 
-  // ── Price path line ─────────────────────────────────────────────────────────
-  ctx.beginPath()
-  ctx.strokeStyle = '#FFD700'
-  ctx.lineWidth = 2
-  ctx.shadowColor = '#FFD700'
-  ctx.shadowBlur = 4
-  ctx.setLineDash([])
-
-  let pathStarted = false
+  // ── Price path — TradingView-style area chart ─────────────────────────────
+  // Collect points first so we can draw fill then line in two passes
+  const pathPoints: { x: number; y: number }[] = []
   for (let i = startIdx; i < endIdx; i++) {
     const snapshot = history[i - shiftCount]
-    const xCenter = colToX(i) + cw / 2
     const mid = snapshot.mid
     if (mid === undefined) continue
-    const y = priceToY(mid)
-
-    if (!pathStarted) {
-      ctx.moveTo(xCenter, y)
-      pathStarted = true
-    } else {
-      ctx.lineTo(xCenter, y)
-    }
+    pathPoints.push({ x: colToX(i) + cw / 2, y: priceToY(mid) })
   }
-  ctx.stroke()
-  ctx.shadowBlur = 0
 
-  // Filled dot at the rightmost price path point
-  const latestSnap = history[endIdx - 1 - shiftCount]
-  if (latestSnap?.mid !== undefined) {
-    const lastX = colToX(endIdx - 1) + cw / 2
-    const lastY = priceToY(latestSnap.mid)
+  if (pathPoints.length >= 2) {
+    const firstPt = pathPoints[0]
+    const lastPt  = pathPoints[pathPoints.length - 1]
+    const chartBottom = canvas.height
+
+    // Gradient fill from line downward to transparent
+    const grad = ctx.createLinearGradient(0, 0, 0, chartBottom)
+    grad.addColorStop(0,   'rgba(255,255,255,0.18)')
+    grad.addColorStop(0.6, 'rgba(255,255,255,0.05)')
+    grad.addColorStop(1,   'rgba(255,255,255,0)')
+
     ctx.beginPath()
-    ctx.arc(lastX, lastY, 3, 0, Math.PI * 2)
-    ctx.fillStyle = '#FFD700'
+    ctx.moveTo(firstPt.x, firstPt.y)
+    for (let k = 1; k < pathPoints.length; k++) ctx.lineTo(pathPoints[k].x, pathPoints[k].y)
+    ctx.lineTo(lastPt.x, chartBottom)
+    ctx.lineTo(firstPt.x, chartBottom)
+    ctx.closePath()
+    ctx.fillStyle = grad
+    ctx.fill()
+
+    // Line on top of fill
+    ctx.beginPath()
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 1.5
+    ctx.setLineDash([])
+    ctx.moveTo(firstPt.x, firstPt.y)
+    for (let k = 1; k < pathPoints.length; k++) ctx.lineTo(pathPoints[k].x, pathPoints[k].y)
+    ctx.stroke()
+
+    // Live endpoint dot
+    ctx.beginPath()
+    ctx.arc(lastPt.x, lastPt.y, 3, 0, Math.PI * 2)
+    ctx.fillStyle = '#ffffff'
     ctx.fill()
   }
 
@@ -219,8 +228,8 @@ export function renderCanvas(
   const chartWidth  = canvas.width - 60
 
   // Short tick mark at the boundary between chart and axis
-  ctx.strokeStyle = '#FFD700'
-  ctx.lineWidth = 2
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = 1.5
   ctx.setLineDash([])
   ctx.beginPath()
   ctx.moveTo(chartWidth - 8, currentMidY)
