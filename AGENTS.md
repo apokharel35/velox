@@ -41,3 +41,11 @@
 - Trade columnIndex = shiftCount + history.length - 1 at capture time.
 
 ## No scrollbars.
+## Timeframe / Aggregation
+- Timeframes: 30s | 1m | 5m | 15m | 30m | 1h
+- Each bucket = BUCKET_MS[timeframe] wall-clock aligned (Math.floor(now/ms)*ms)
+- Aggregation: max quantity per price level across all snapshots in bucket
+- Price path uses midClose (closing mid of bucket)
+- MAX_BUCKETS = 1000 regardless of timeframe
+- shiftCount passed to renderCanvas is always 0 for aggregated history
+- Timeframe state lives in App.tsx, flows down as prop to Chart and TimeframeSelector

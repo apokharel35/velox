@@ -1,4 +1,4 @@
-import type { OrderBook, Trade } from '../types'
+import type { AggregatedSnapshot, Trade } from '../types'
 
 // ── Stable price anchor — module-level so it persists across render calls ─────
 // Recentered when live mid enters 20% buffer zone from either edge.
@@ -47,7 +47,7 @@ function getColor(ratio: number, isBid: boolean): string {
 // ── Main render ───────────────────────────────────────────────────────────────
 export function renderCanvas(
   canvas: HTMLCanvasElement,
-  history: OrderBook[],
+  history: AggregatedSnapshot[],
   trades: Trade[],
   viewState: ViewState,
   shiftCount: number,
@@ -56,11 +56,7 @@ export function renderCanvas(
   if (!ctx || history.length === 0) return
 
   const currentSnapshot = history[history.length - 1]
-  const bestBid = currentSnapshot.bids[0]?.price
-  const bestAsk = currentSnapshot.asks[0]?.price
-  if (bestBid === undefined || bestAsk === undefined) return
-
-  const currentMid = (bestBid + bestAsk) / 2
+  const currentMid = currentSnapshot.midClose
 
   // ── Bug 1 fix: stable anchor ───────────────────────────────────────────────
   // Reset anchor when zoom level changes
@@ -151,7 +147,7 @@ export function renderCanvas(
   const pathPoints: { x: number; y: number }[] = []
   for (let i = startIdx; i < endIdx; i++) {
     const snapshot = history[i - shiftCount]
-    const mid = snapshot.mid
+    const mid = snapshot.midClose
     if (mid === undefined) continue
     pathPoints.push({ x: colToX(i) + cw / 2, y: priceToY(mid) })
   }

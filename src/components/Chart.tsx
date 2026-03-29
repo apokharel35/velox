@@ -1,9 +1,9 @@
 import { useRef, useState, useEffect } from 'react'
-import type { OrderBook, Trade } from '../types'
+import type { OrderBook, Trade, Timeframe } from '../types'
 import { renderCanvas } from '../renderers/canvasRenderer'
 import type { ViewState } from '../renderers/canvasRenderer'
+import { useAggregatedHistory } from '../hooks/useAggregatedHistory'
 
-const MAX_HISTORY      = 1000
 const MIN_PRICE_RANGE  = 4
 const MAX_PRICE_RANGE  = 100
 const MIN_COLUMN_WIDTH = 1
@@ -12,39 +12,29 @@ const MAX_COLUMN_WIDTH = 20
 interface ChartProps {
   orderBook: OrderBook | null
   latestTrade: Trade | null
+  timeframe: Timeframe
 }
 
-export function Chart({ orderBook, latestTrade }: ChartProps) {
+export function Chart({ orderBook, latestTrade, timeframe }: ChartProps) {
   const canvasRef    = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
-  const historyRef    = useRef<OrderBook[]>([])
-  const tradesRef     = useRef<Trade[]>([])
-  const animFrameRef  = useRef<number | undefined>(undefined)
-  const shiftCountRef = useRef(0)   // total entries ever shifted out of historyRef
+  const tradesRef    = useRef<Trade[]>([])
+  const animFrameRef = useRef<number | undefined>(undefined)
   const [viewState, setViewState] = useState<ViewState>({ offsetX: 0, priceRange: 4, priceOffset: 0, columnWidth: 3 })
 
-  // Accumulate order book snapshots; store pre-computed mid for price path stability
-  useEffect(() => {
-    if (!orderBook) return
-    const bestBid = orderBook.bids[0]?.price
-    const bestAsk = orderBook.asks[0]?.price
-    const mid = bestBid !== undefined && bestAsk !== undefined
-      ? (bestBid + bestAsk) / 2
-      : undefined
-    historyRef.current.push({ ...orderBook, mid })
-    if (historyRef.current.length > MAX_HISTORY) {
-      historyRef.current.shift()
-      shiftCountRef.current++
-    }
-  }, [orderBook])
+  const aggregatedHistory = useAggregatedHistory(orderBook, timeframe)
 
-  // Accumulate trades; columnIndex pins bubble to the history column at capture time
+  // aggHistoryRef mirrors aggregatedHistory so effects with empty/other deps can
+  // read current bucket count without stale closure warnings (same as viewStateRef pattern)
+  const aggHistoryRef = useRef(aggregatedHistory)
+  aggHistoryRef.current = aggregatedHistory
+
+  // Accumulate trades; columnIndex pins bubble to the bucket column at capture time
   useEffect(() => {
     if (!latestTrade) return
-    // Absolute columnIndex survives future shifts of historyRef
-    const columnIndex = shiftCountRef.current + historyRef.current.length - 1
+    const columnIndex = aggHistoryRef.current.length - 1
     tradesRef.current.push({ ...latestTrade, columnIndex })
-    if (tradesRef.current.length > MAX_HISTORY) tradesRef.current.shift()
+    if (tradesRef.current.length > 1000) tradesRef.current.shift()
   }, [latestTrade])
 
   // Sync canvas buffer size to container
@@ -96,7 +86,7 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
       // Horizontal: convert pixel delta to column delta for column-width-aware panning
       const cw = Math.max(1, viewStateRef.current.columnWidth)
       const columnDelta = dx / cw
-      const maxOffset = Math.max(0, historyRef.current.length - 1)
+      const maxOffset = Math.max(0, aggHistoryRef.current.length - 1)
       const newOffsetX = Math.max(0, Math.min(maxOffset, dragStartOffsetX.current + columnDelta))
 
       // Vertical: drag up = see lower prices, drag down = see higher prices
@@ -165,10 +155,10 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
   // Continuous render loop — re-created when viewState changes
   useEffect(() => {
     const loop = () => {
-      const canvas  = canvasRef.current
-      const history = historyRef.current
+      const canvas = canvasRef.current
+      const history = aggHistoryRef.current
       if (canvas && history.length > 0) {
-        renderCanvas(canvas, history, tradesRef.current, viewState, shiftCountRef.current)
+        renderCanvas(canvas, history, tradesRef.current, viewState, 0)
       }
       animFrameRef.current = requestAnimationFrame(loop)
     }
