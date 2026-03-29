@@ -21,7 +21,7 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
   const tradesRef     = useRef<Trade[]>([])
   const animFrameRef  = useRef<number | undefined>(undefined)
   const shiftCountRef = useRef(0)   // total entries ever shifted out of historyRef
-  const [viewState, setViewState] = useState<ViewState>({ offsetX: 0, priceRange: 6, priceOffset: 0, columnWidth: 3 })
+  const [viewState, setViewState] = useState<ViewState>({ offsetX: 0, priceRange: 50, priceOffset: 0, columnWidth: 3 })
 
   // Accumulate order book snapshots; store pre-computed mid for price path stability
   useEffect(() => {
@@ -97,7 +97,7 @@ export function Chart({ orderBook, latestTrade }: ChartProps) {
       const cw = Math.max(1, viewStateRef.current.columnWidth)
       const columnDelta = dx / cw
       const maxOffset = Math.max(0, historyRef.current.length - 1)
-      const newOffsetX = Math.max(0, Math.min(maxOffset, dragStartOffsetX.current + columnDelta))
+      const newOffsetX = Math.max(0, Math.min(maxOffset, dragStartOffsetX.current - columnDelta))
 
       // Vertical: drag up = see lower prices, drag down = see higher prices
       // Negate dy so upward mouse movement (negative dy) increases priceOffset,
